@@ -214,6 +214,10 @@ class ImagesHandler extends \XoopsPersistableObjectHandler
      */
     public function unlinkImages($imageName, $imageNameLarge): bool
     {
+        // stay inside the folders of the gallery
+        $imageName      = \basename((string)$imageName);
+        $imageNameLarge = \basename((string)$imageNameLarge);
+
         \unlink(\WGGALLERY_UPLOAD_IMAGE_PATH . '/large/' . $imageNameLarge);
         if (\file_exists(\WGGALLERY_UPLOAD_IMAGE_PATH . '/large/' . $imageNameLarge)) {
             return false;

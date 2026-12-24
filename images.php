@@ -148,6 +148,10 @@ switch ($op) {
         } else {
             \redirect_header('images.php', 3, \_MA_WGGALLERY_ERROR_NO_IMAGE_SET);
         }
+        // the image must belong to the album that was checked above
+        if (!\is_object($imagesObj) || $imagesObj->isNew() || (int)$imagesObj->getVar('img_albid') !== $albId) {
+            \redirect_header('images.php', 3, _NOPERM);
+        }
 
         if ('manage' === $redir_op) {
             $redir = 'images.php?op=manage';
@@ -202,34 +206,25 @@ switch ($op) {
         $imgAlbId = Request::getInt('img_albid');
         if ($imgAlbId !== $albId) {
             //if image is moved from one to another album then user must have permission for both albums
-            if (!$permissionsHandler->permAlbumEdit($imgAlbId, $albSubmitter)) {
+            $targetAlbum = $albumsHandler->get($imgAlbId);
+            if (!\is_object($targetAlbum) || $targetAlbum->isNew() || !$permissionsHandler->permAlbumEdit($imgAlbId, (int)$targetAlbum->getVar('alb_submitter'))) {
                 \redirect_header('images.php', 3, _NOPERM);
             }
         }
         if (!$permAlbumEdit) {
             \redirect_header('images.php', 3, _NOPERM);
         }
-        if (isset($imgId)) {
-            $imagesObj = $imagesHandler->get($imgId);
-            $imgNew = 0;
-        } else {
-            $imagesObj = $imagesHandler->create();
-            $imgNew = 1;
+        // new images are created by the upload, this form only changes existing ones
+        $imagesObj = $imagesHandler->get($imgId);
+        // the image must belong to the album that was checked above
+        if (!\is_object($imagesObj) || $imagesObj->isNew() || (int)$imagesObj->getVar('img_albid') !== $albId) {
+            \redirect_header('images.php', 3, _NOPERM);
         }
         // Set Vars
         $imagesObj->setVar('img_title', Request::getString('img_title'));
         $imagesObj->setVar('img_desc', Request::getString('img_desc'));
-        $img_name = Request::getString('img_name');
-        $imagesObj->setVar('img_name', $img_name);
-        $imagesObj->setVar('img_nameorig', Request::getString('img_nameorig'));
-        $imagesObj->setVar('img_mimetype', Request::getInt('img_mimetype'));
-        $imagesObj->setVar('img_size', Request::getInt('img_size'));
-        $imagesObj->setVar('img_resx', Request::getInt('img_resx'));
-        $imagesObj->setVar('img_resy', Request::getInt('img_resy'));
-        $imagesObj->setVar('img_downloads', Request::getInt('img_downloads'));
-        $imagesObj->setVar('img_ratinglikes', Request::getInt('img_ratinglikes'));
-        $imagesObj->setVar('img_votes', Request::getInt('img_votes'));
-        $imagesObj->setVar('img_views', Request::getInt('img_views'));
+        // name, size, type and counters describe the stored file and are not taken from the form
+        $img_name = $imagesObj->getVar('img_name', 'n');
         $imagesObj->setVar('img_weight', Request::getInt('img_weight'));
         $imagesObj->setVar('img_cats', serialize(Request::getArray('img_cats')));
         $imgTags = Request::getString('img_tags');
@@ -245,7 +240,7 @@ switch ($op) {
         $imagesObj->setVar('img_ip', $_SERVER['REMOTE_ADDR']);
         // Insert Data
         if ($imagesHandler->insert($imagesObj)) {
-            $newImgId = $imgId > 0 ? $imgId : $imagesObj->getNewInsertedIdImages();
+            $newImgId = $imgId;
             // send notifications
             $tags = [];
             $tags['IMAGE_NAME'] = $img_name;
@@ -255,11 +250,6 @@ switch ($op) {
 
             if (Constants::STATE_APPROVAL_VAL === $imgState) {
                 $notificationHandler->triggerEvent('global', 0, 'image_approve', $tags);
-            } else {
-                if ($imgNew) {
-                    $notificationHandler->triggerEvent('global', 0, 'image_new_all', $tags);
-                    $notificationHandler->triggerEvent('albums', $albId, 'image_new', $tags);
-                }
             }
 
             //handle tags for module TAG
@@ -278,8 +268,15 @@ switch ($op) {
 
         break;
     case 'edit':
+        if (!$permAlbumEdit) {
+            \redirect_header('images.php', 3, _NOPERM);
+        }
         // Get Form
         $imagesObj = $imagesHandler->get($imgId);
+        // the image must belong to the album that was checked above
+        if (!\is_object($imagesObj) || $imagesObj->isNew() || (int)$imagesObj->getVar('img_albid') !== $albId) {
+            \redirect_header('images.php', 3, _NOPERM);
+        }
         $imagesObj->redirOp = $redir_op;
         $form = $imagesObj->getFormImages();
         $GLOBALS['xoopsTpl']->assign('form', $form->render());
@@ -377,16 +374,31 @@ switch ($op) {
 
         break;
     case 'order':
-        $aorder = $_POST['menuItem'];
-        $i = 0;
-        foreach (\array_keys($aorder) as $key) {
-            $imagesObj = $imagesHandler->get($key);
-            $imagesObj->setVar('img_weight', $i + 1);
-            $imagesHandler->insert($imagesObj);
+        $i         = 0;
+        $permEdit  = [];
+        foreach (\array_keys(Request::getArray('menuItem', [], 'POST')) as $key) {
             $i++;
+            $imagesObj = $imagesHandler->get((int)$key);
+            if (!\is_object($imagesObj) || $imagesObj->isNew()) {
+                continue;
+            }
+            // change only images of albums, which the user is allowed to edit
+            $imgAlbId = (int)$imagesObj->getVar('img_albid');
+            if (!isset($permEdit[$imgAlbId])) {
+                $albumsObj           = $albumsHandler->get($imgAlbId);
+                $permEdit[$imgAlbId] = \is_object($albumsObj) && !$albumsObj->isNew()
+                    && $permissionsHandler->permAlbumEdit($imgAlbId, (int)$albumsObj->getVar('alb_submitter'));
+            }
+            if ($permEdit[$imgAlbId]) {
+                $imagesObj->setVar('img_weight', $i);
+                $imagesHandler->insert($imagesObj);
+            }
         }
         break;
     case 'sort_images':
+        if (!$permAlbumEdit) {
+            \redirect_header('images.php', 3, _NOPERM);
+        }
         $sortBy = Request::getInt('sortby');
         $orderBy = Request::getString('orderby');
         $crImages = new \CriteriaCompo();
@@ -431,6 +443,9 @@ switch ($op) {
                 $albSubmitter = (int)$albumsObj->getVar('alb_submitter');
             }
             $permAlbumEdit           = $permissionsHandler->permAlbumEdit($albId, $albSubmitter);
+            if (!$permAlbumEdit && !$permissionsHandler->permAlbumView($albId)) {
+                \redirect_header('index.php', 3, _NOPERM);
+            }
             $permImageDownloadLarge  = $permissionsHandler->permImageDownloadLarge($albId);
             $permImageDownloadMedium = $permissionsHandler->permImageDownloadMedium($albId);
         }
@@ -505,6 +520,15 @@ switch ($op) {
         }
         // Get image
         $imagesObj = $imagesHandler->get($imgId);
+        $showAlbum = \is_object($imagesObj) && !$imagesObj->isNew() ? $albumsHandler->get((int)$imagesObj->getVar('img_albid')) : null;
+        if (!\is_object($showAlbum) || $showAlbum->isNew()) {
+            \redirect_header('index.php', 3, _NOPERM);
+        }
+        $showAlbId = (int)$showAlbum->getVar('alb_id');
+        $showEdit  = $permissionsHandler->permAlbumEdit($showAlbId, (int)$showAlbum->getVar('alb_submitter'));
+        if (!$showEdit && (!$permissionsHandler->permAlbumView($showAlbId) || Constants::STATE_ONLINE_VAL !== (int)$imagesObj->getVar('img_state'))) {
+            \redirect_header('index.php', 3, _NOPERM);
+        }
         $image     = $imagesObj->getValuesImages();
         if ($helper->getConfig('ratingbars') > 0) {
             $image['rating'] = $ratingsHandler->getItemRating($image['id'], 1);
@@ -524,7 +548,7 @@ switch ($op) {
             $permissionsHandler->permImageDownloadLarge($albId)
             || $permissionsHandler->permImageDownloadMedium($albId)
         );
-        $GLOBALS['xoopsTpl']->assign('permAlbumEdit', $permissionsHandler->permAlbumEdit($albId, $albSubmitter));
+        $GLOBALS['xoopsTpl']->assign('permAlbumEdit', $showEdit);
         $GLOBALS['xoopsTpl']->assign('showimage', true);
         $GLOBALS['xoopsTpl']->assign('file', $file);
         $GLOBALS['xoopsTpl']->assign('image', $image);

@@ -6,6 +6,8 @@
  - added file size check for multiupload (goffy)
  - added possibility to sort images (goffy)
  - simplified maintenance (goffy)
+ - improved handling of permissions and file names for albums and images (mamba)
+ - editing an image keeps its file type, so it can still be rotated afterwards (mamba)
 
 <h5>1.2.2 Beta</h5>  [2025/10/12]
 <hr>
