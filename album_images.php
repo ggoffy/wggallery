@@ -88,7 +88,7 @@ switch ($op) {
         $src[4] = Request::getString('src4');
         $src[5] = Request::getString('src5');
         $src[6] = Request::getString('src6');
-        $target = Request::getString('target');
+        $target = 'album' . $albId . '.jpg';
         // replace thumbs dir by dir for medium images
         $src[1] = \str_replace('/thumbs/', '/medium/', $src[1]);
         $src[2] = \str_replace('/thumbs/', '/medium/', $src[2]);
@@ -100,7 +100,11 @@ switch ($op) {
         $images = [];
         for ($i = 1; $i <= 6; $i++) {
             if ('' !== $src[$i]) {
-                $file       = \str_replace(\XOOPS_URL, \XOOPS_ROOT_PATH, $src[$i]);
+                // use only the images of the gallery
+                $file = \WGGALLERY_UPLOAD_IMAGE_PATH . '/medium/' . \basename(\rawurldecode((string)\parse_url($src[$i], \PHP_URL_PATH)));
+                if (!\is_file($file)) {
+                    \redirect_header('albums.php', 3, _NOPERM);
+                }
                 $images[$i] = ['file' => $file, 'mimetype' => \mime_content_type($file)];
             }
         }
@@ -111,7 +115,9 @@ switch ($op) {
         imagefilledrectangle($tmp, 0, 0, $maxwidth, $maxheight, $imgBg);
 
         $final = XOOPS_UPLOAD_PATH . '/wggallery/images/temp/' . $target;
-        \unlink($final);
+        if (\is_file($final)) {
+            \unlink($final);
+        }
         \imagejpeg($tmp, $final);
         \imagedestroy($tmp);
 
@@ -120,7 +126,9 @@ switch ($op) {
         $imgHandler = new Wggallery\Resizer();
         if (4 === $type) {
             for ($i = 1; $i <= 4; $i++) {
-                \unlink($imgTemp . $i . '.jpg');
+                if (\is_file($imgTemp . $i . '.jpg')) {
+                    \unlink($imgTemp . $i . '.jpg');
+                }
                 $imgHandler->sourceFile    = $images[$i]['file'];
                 $imgHandler->endFile       = $imgTemp . $i . '.jpg';
                 $imgHandler->imageMimetype = $images[$i]['mimetype'];

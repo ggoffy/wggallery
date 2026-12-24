@@ -77,11 +77,14 @@ foreach ($options as $option) {
 // echo '<br>template:wggallery_gallery_' . $pr_gallery['template'] . '.tpl';
 // echo '<br>isdir template: ' . \is_dir(\WGGALLERY_URL . '/assets/wggallery_gallery_' . $pr_gallery['template'] . '.tpl');
 $albName      = '';
-$albSubmitter = '';
+$albSubmitter = 0;
 $albumsObj = $albumsHandler->get($albId);
 if (isset($albumsObj) && \is_object($albumsObj)) {
     $albName      = $albumsObj->getVar('alb_name');
     $albSubmitter = (int)$albumsObj->getVar('alb_submitter');
+}
+if (!$permissionsHandler->permAlbumView($albId) && !$permissionsHandler->permAlbumEdit($albId, $albSubmitter)) {
+    \redirect_header('index.php', 3, _NOPERM);
 }
 $GLOBALS['xoopsTpl']->assign('alb_name', $albName);
 // $GLOBALS['xoopsTpl']->assign('alb_allowdownload', $permissionsHandler->permAlbumDownload($albId));

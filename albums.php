@@ -184,7 +184,7 @@ switch ($op) {
         $albumsObj->setVar('alb_desc', Request::getString('alb_desc'));
         $albumsObj->setVar('alb_weight', Request::getInt('alb_weight'));
         $albumsObj->setVar('alb_imgtype', Request::getInt('alb_imgtype'));
-        $albumsObj->setVar('alb_image', Request::getString('alb_image'));
+        $albumsObj->setVar('alb_image', \basename(Request::getString('alb_image')));
         $albumsObj->setVar('alb_imgid', Request::getInt('alb_imgid'));
         $albState = Request::getInt('alb_state');
         if (Constants::PERM_SUBMITAPPR === $permissionsHandler->permGlobalSubmit() && Constants::STATE_OFFLINE_VAL === $albState) {
@@ -200,7 +200,12 @@ switch ($op) {
         }
         $albumDate = date_create_from_format(_SHORTDATESTRING, $_POST['alb_date']);
         $albumsObj->setVar('alb_date', $albumDate->getTimestamp());
-        $albumsObj->setVar('alb_submitter', Request::getInt('alb_submitter'));
+        // only an administrator can select another submitter
+        if ($xoopsUser instanceof \XoopsUser && $xoopsUser->isAdmin()) {
+            $albumsObj->setVar('alb_submitter', Request::getInt('alb_submitter'));
+        } elseif ($albNew) {
+            $albumsObj->setVar('alb_submitter', $uid);
+        }
         // Insert Data
         if ($albumsHandler->insert($albumsObj)) {
             if ($albNew) {
@@ -296,7 +301,7 @@ switch ($op) {
             if ($albumsHandler->delete($albumsObj)) {
                 // delete albimage
                 if ('blank.gif' !== $alb_image && 'noimage.png' !== $alb_image) {
-                    \unlink(\WGGALLERY_UPLOAD_IMAGE_PATH . '/albums/' . $alb_image);
+                    \unlink(\WGGALLERY_UPLOAD_IMAGE_PATH . '/albums/' . \basename((string)$alb_image));
                 }
                 // delete all images linked to this album
                 $crit_img = new \CriteriaCompo();
@@ -331,13 +336,19 @@ switch ($op) {
         }
         break;
     case 'order':
-        $aorder = $_POST['menuItem'];
+        $aorder = Request::getArray('menuItem', [], 'POST');
         $i      = 0;
         foreach (\array_keys($aorder) as $key) {
-            $albPid = (int)$aorder[$key];
-            $albumsObj = $albumsHandler->get($key);
+            $i++;
+            $albPid    = (int)$aorder[$key];
+            $albumsObj = $albumsHandler->get((int)$key);
+            // change only albums, which the user is allowed to edit
+            if (!\is_object($albumsObj) || $albumsObj->isNew()
+                || !$permissionsHandler->permAlbumEdit((int)$key, (int)$albumsObj->getVar('alb_submitter'))) {
+                continue;
+            }
             $albumsObj->setVar('alb_pid', $albPid);
-            $albumsObj->setVar('alb_weight', $i + 1);
+            $albumsObj->setVar('alb_weight', $i);
             $albumsHandler->insert($albumsObj);
             unset($albumsObj);
             if ($albPid > 0) {
@@ -346,7 +357,6 @@ switch ($op) {
                 $albumsHandler->insert($albumsObj);
                 unset($albumsObj);
             }
-            $i++;
         }
         break;
 }
